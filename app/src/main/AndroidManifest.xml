@@ -8,6 +8,8 @@
     <!-- Background update check: one notification when updates are available. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- JobScheduler refuses network-constrained jobs without it. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Android 11+ only lets us see the installed versions of these packages. -->
     <queries>
