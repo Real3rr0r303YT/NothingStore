@@ -5,6 +5,22 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Hands the downloaded APK to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Background update check: one notification when updates are available. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Android 11+ only lets us see the installed versions of these packages. -->
+    <queries>
+        <package android:name="com.real3rr0r303yt.nothingcall" />
+        <package android:name="com.real3rr0r303yt.nothingnotes" />
+        <package android:name="com.real3rr0r303yt.nothingpacker" />
+        <package android:name="com.real3rr0r303yt.nothingclock" />
+        <package android:name="io.github.r3rr0r.rechner" />
+        <package android:name="com.real3rr0r303yt.nothingcalendar" />
+        <package android:name="io.github.real3rr0r303yt.nothingbattery" />
+        <package android:name="com.real3rr0r303yt.nothingcamera" />
+        <package android:name="com.real3rr0r303yt.nothingisland" />
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -20,5 +36,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

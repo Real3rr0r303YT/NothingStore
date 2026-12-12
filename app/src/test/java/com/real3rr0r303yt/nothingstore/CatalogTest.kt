@@ -1,7 +1,9 @@
 package com.real3rr0r303yt.nothingstore
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CatalogTest {
@@ -20,4 +22,18 @@ class CatalogTest {
 
     @Test fun catalogHasNoDuplicates() =
         assertEquals(CATALOG.size, CATALOG.map { it.repo }.toSet().size)
+
+    @Test fun comparesVersions() {
+        assertTrue(isNewer("v1.1.0", "1.0.0"))
+        assertTrue(isNewer("v1.10.0", "1.9.9"))
+        assertTrue(isNewer("v2", "1.9"))
+        assertFalse(isNewer("v1.0.0", "1.0.0"))
+        assertFalse(isNewer("v1.0.0", "1.0.0-debug"))
+        assertFalse(isNewer("v1.0", "1.0.1"))
+        assertFalse(isNewer("v1.1.0", null))
+        assertFalse(isNewer("latest", "1.0"))
+    }
+
+    @Test fun onlyNothingApps() =
+        assertTrue(CATALOG.all { it.repo.startsWith("Nothing") || it.repo == "Calculator" })
 }

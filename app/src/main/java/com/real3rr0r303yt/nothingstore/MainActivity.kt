@@ -1,11 +1,13 @@
 package com.real3rr0r303yt.nothingstore
 
+import android.Manifest
 import android.app.Activity
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -19,23 +21,23 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 
-/** One row per app with its latest release and a download button. Plain views, no AndroidX. */
+/** One row per Nothing app: install, update or open. Plain views, no AndroidX. */
 class MainActivity : Activity() {
-
-    private class Release(val tag: String, val apk: String, val url: String, val sizeMb: Double)
 
     private val io = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
     private val pending = mutableSetOf<Long>()
+    private val updates = mutableMapOf<String, Release>()
+    private val cache = mutableMapOf<String, Pair<Long, Result<Release?>>>()
     private lateinit var downloads: DownloadManager
+    private lateinit var prefs: SharedPreferences
     private lateinit var list: LinearLayout
+    private lateinit var updateAll: Button
     private val dp get() = resources.displayMetrics.density
 
     private val done = object : BroadcastReceiver() {
@@ -48,9 +50,14 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         downloads = getSystemService(DownloadManager::class.java)
+        prefs = getSharedPreferences("store", MODE_PRIVATE)
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(done, filter, RECEIVER_EXPORTED)
         else registerReceiver(done, filter)
+
+        val auto = prefs.getBoolean(UpdateJob.KEY_AUTO, true)
+        UpdateJob.schedule(this, auto)
+        if (auto && Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -58,11 +65,19 @@ class MainActivity : Activity() {
             setPadding(p, (48 * dp).toInt(), p, p)
         }
         col.addView(label("NOTHING STORE", 26f, bold = true))
-        col.addView(label("All apps by $OWNER. Straight from GitHub Releases, no account, no tracking.", 13f, grey = true))
-        col.addView(button("REFRESH", primary = false) { load() })
+        col.addView(label("Every Nothing app by $OWNER. Straight from GitHub Releases, no account, no tracking.", 13f, grey = true))
+        col.addView(autoSwitch(auto))
+        updateAll = button("UPDATE ALL") { updates.values.forEach(::download) }.apply { visibility = View.GONE }
+        col.addView(updateAll)
+        col.addView(button("REFRESH", primary = false) { load(force = true) })
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(list)
         setContentView(ScrollView(this).apply { addView(col) })
+    }
+
+    // Reload on every return, so a finished install flips its row to OPEN.
+    override fun onResume() {
+        super.onResume()
         load()
     }
 
@@ -72,9 +87,12 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    // shortcut: one unauthenticated API call per app (GitHub allows 60/hour per IP); add caching if the catalog grows.
-    private fun load() {
+    /** Releases fetched in the last 10 minutes are reused, so returning from the installer costs no API calls. */
+    private fun load(force: Boolean = false) {
+        if (force) cache.clear()
         list.removeAllViews()
+        updates.clear()
+        updateAll.visibility = View.GONE
         CATALOG.forEachIndexed { index, app ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -88,55 +106,53 @@ class MainActivity : Activity() {
             row.addView(label(app.about, 12f, grey = true))
             val status = label("checking…", 11f, grey = true)
             row.addView(status)
-            val action = button("DOWNLOAD") {}.apply { isEnabled = false }
+            val action = button("…") {}.apply { isEnabled = false }
             row.addView(action)
             list.addView(row)
 
+            val have = GitHub.installed(this, app.pkg)
+            val cached = cache[app.repo]?.takeIf { System.currentTimeMillis() - it.first < 10 * 60_000 }
+            if (cached != null) return@forEachIndexed show(app, have, cached.second, status, action)
             io.execute {
-                val result = runCatching { latest(app.repo) }
+                val result = runCatching { GitHub.latest(app.repo) }
                 main.post {
+                    cache[app.repo] = System.currentTimeMillis() to result
                     if (isDestroyed) return@post
-                    val rel = result.getOrNull()
-                    if (rel != null) {
-                        status.text = "${rel.tag} · ${rel.apk} · %.1f MB".format(rel.sizeMb)
-                        action.text = "DOWNLOAD"
-                        action.setOnClickListener { download(rel) }
-                    } else {
-                        status.text = result.exceptionOrNull()?.message ?: "no APK in the latest release"
-                        action.text = "OPEN ON GITHUB"
-                        action.setOnClickListener { open("https://github.com/$OWNER/${app.repo}/releases/latest") }
-                    }
-                    action.isEnabled = true
+                    show(app, have, result, status, action)
                 }
             }
         }
     }
 
-    /** Latest release with an installable APK, or null if it has none. */
-    private fun latest(repo: String): Release? {
-        val con = URL("https://api.github.com/repos/$OWNER/$repo/releases/latest").openConnection() as HttpURLConnection
-        con.setRequestProperty("Accept", "application/vnd.github+json")
-        con.connectTimeout = 10_000
-        con.readTimeout = 10_000
-        try {
-            when (con.responseCode) {
-                200 -> Unit
-                403, 429 -> error("GitHub rate limit reached, try again later")
-                404 -> return null
-                else -> error("GitHub error ${con.responseCode}")
+    private fun show(app: App, have: String?, result: Result<Release?>, status: TextView, action: Button) {
+        val installed = have?.let { "installed $it" }
+        val rel = result.getOrNull()
+        if (rel == null) {
+            if (have != null) {
+                status.text = listOfNotNull(installed, result.exceptionOrNull()?.message).joinToString(" · ")
+                setAction(action, "OPEN", primary = false) { openApp(app) }
+            } else {
+                status.text = result.exceptionOrNull()?.message ?: "no APK in the latest release"
+                setAction(action, "OPEN ON GITHUB", primary = false) { open("https://github.com/$OWNER/${app.repo}/releases/latest") }
             }
-            val json = JSONObject(con.inputStream.bufferedReader().use { it.readText() })
-            val assets = json.getJSONArray("assets")
-            val all = (0 until assets.length()).map { assets.getJSONObject(it) }
-            val name = pickApk(all.map { it.getString("name") }) ?: return null
-            val asset = all.first { it.getString("name") == name }
-            return Release(
-                json.getString("tag_name"), name,
-                asset.getString("browser_download_url"),
-                asset.getLong("size") / 1_048_576.0,
-            )
-        } finally {
-            con.disconnect()
+            return
+        }
+        when {
+            have == null -> {
+                status.text = "${rel.tag} · %.1f MB".format(rel.sizeMb)
+                setAction(action, "INSTALL", primary = true) { download(rel) }
+            }
+            isNewer(rel.tag, have) -> {
+                status.text = "$installed → ${rel.tag} · %.1f MB".format(rel.sizeMb)
+                setAction(action, "UPDATE TO ${rel.tag}", primary = true) { download(rel) }
+                updates[app.repo] = rel
+                updateAll.text = "UPDATE ALL (${updates.size})"
+                updateAll.visibility = View.VISIBLE
+            }
+            else -> {
+                status.text = "$installed · up to date"
+                setAction(action, "OPEN", primary = false) { openApp(app) }
+            }
         }
     }
 
@@ -164,7 +180,37 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun openApp(app: App) {
+        val launch = packageManager.getLaunchIntentForPackage(app.pkg)
+        if (launch != null) startActivity(launch) else Toast.makeText(this, "${app.repo} has no launcher screen", Toast.LENGTH_SHORT).show()
+    }
+
     private fun open(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+    @Suppress("DEPRECATION") // android.widget.Switch keeps us free of AndroidX
+    private fun autoSwitch(on: Boolean) = Switch(this).apply {
+        text = "Check for updates automatically (twice a day)"
+        typeface = Typeface.MONOSPACE
+        setTextColor(Color.WHITE)
+        isChecked = on
+        setPadding(0, (12 * dp).toInt(), 0, (4 * dp).toInt())
+        setOnCheckedChangeListener { _, value ->
+            prefs.edit().putBoolean(UpdateJob.KEY_AUTO, value).apply()
+            UpdateJob.schedule(this@MainActivity, value)
+        }
+    }
+
+    private fun setAction(b: Button, text: String, primary: Boolean, onClick: () -> Unit) {
+        b.text = text
+        style(b, primary)
+        b.setOnClickListener { onClick() }
+        b.isEnabled = true
+    }
+
+    private fun style(b: Button, primary: Boolean) {
+        b.setTextColor(if (primary) Color.BLACK else Color.WHITE)
+        b.setBackgroundColor(if (primary) Color.WHITE else 0xFF1A1A1A.toInt())
+    }
 
     private fun label(text: String, sp: Float, bold: Boolean = false, grey: Boolean = false, red: Boolean = false) =
         TextView(this).apply {
@@ -179,8 +225,7 @@ class MainActivity : Activity() {
         this.text = text
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         gravity = Gravity.CENTER
-        setTextColor(if (primary) Color.BLACK else Color.WHITE)
-        setBackgroundColor(if (primary) Color.WHITE else 0xFF1A1A1A.toInt())
+        style(this, primary)
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = (10 * dp).toInt() }
         setOnClickListener { onClick(it) }
     }
