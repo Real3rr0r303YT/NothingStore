@@ -29,6 +29,22 @@ fun pickApk(names: List<String>): String? {
     return apks.firstOrNull { !it.contains("debug", ignoreCase = true) } ?: apks.firstOrNull()
 }
 
+/**
+ * GitHub release body as plain text for a dialog: Markdown markers dropped, blank runs collapsed,
+ * capped at [max] characters. Empty when the release has no notes.
+ */
+fun releaseNotes(body: String?, max: Int = 1500): String {
+    if (body.isNullOrBlank() || body == "null") return ""
+    val text = body.replace("\r\n", "\n").lines().joinToString("\n") { line ->
+        line.trimEnd()
+            .replace(Regex("""^#{1,6}\s*"""), "")
+            .replace(Regex("""^\s*[-*]\s+"""), "• ")
+            .replace(Regex("""\*\*|__|`"""), "")
+            .replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1")
+    }.replace(Regex("""\n{3,}"""), "\n\n").trim()
+    return if (text.length <= max) text else text.take(max).trimEnd() + "…"
+}
+
 /** "v1.10.2" -> [1, 10, 2]; anything after the numbers ("-debug", "-build.41") is ignored. */
 fun versionParts(v: String): List<Int> =
     Regex("""\d+(\.\d+)*""").find(v)?.value?.split('.')?.map { it.toIntOrNull() ?: 0 } ?: emptyList()

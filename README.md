@@ -14,6 +14,7 @@ NothingCamera · NothingIsland · NothingStore
 ## How it works
 
 - Each app shows **INSTALL**, **UPDATE TO vX.Y.Z** or **OPEN**, based on the version installed on your phone.
+- **What's new**: tapping **UPDATE** first shows the release notes from GitHub, so you see what changed before installing.
 - **UPDATE ALL** downloads every pending update at once.
 - **Automatic update check**: twice a day in the background. When something is new you get one notification;
   tap it and press UPDATE ALL. Turn it off with the switch at the top.

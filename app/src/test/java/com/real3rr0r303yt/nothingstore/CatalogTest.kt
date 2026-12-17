@@ -36,4 +36,13 @@ class CatalogTest {
 
     @Test fun onlyNothingApps() =
         assertTrue(CATALOG.all { it.repo.startsWith("Nothing") || it.repo == "Calculator" })
+
+    @Test
+    fun releaseNotesArePlainText() {
+        val body = "## What's new\r\n\r\n\r\n- **Faster** start\r\n* See [docs](https://example.com) and `code`"
+        assertEquals("What's new\n\n• Faster start\n• See docs and code", releaseNotes(body))
+        assertEquals("", releaseNotes(null))
+        assertEquals("", releaseNotes("null"))
+        assertEquals("abc…", releaseNotes("abcdef", max = 3))
+    }
 }

@@ -2,6 +2,7 @@ package com.real3rr0r303yt.nothingstore
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -144,7 +145,7 @@ class MainActivity : Activity() {
             }
             isNewer(rel.tag, have) -> {
                 status.text = "$installed → ${rel.tag} · %.1f MB".format(rel.sizeMb)
-                setAction(action, "UPDATE TO ${rel.tag}", primary = true) { download(rel) }
+                setAction(action, "UPDATE TO ${rel.tag}", primary = true) { confirmUpdate(app, rel) }
                 updates[app.repo] = rel
                 updateAll.text = "UPDATE ALL (${updates.size})"
                 updateAll.visibility = View.VISIBLE
@@ -154,6 +155,17 @@ class MainActivity : Activity() {
                 setAction(action, "OPEN", primary = false) { openApp(app) }
             }
         }
+    }
+
+    /** Shows what changed before downloading; skips the dialog when the release has no notes. */
+    private fun confirmUpdate(app: App, rel: Release) {
+        if (rel.notes.isEmpty()) return download(rel)
+        AlertDialog.Builder(this)
+            .setTitle("${app.repo} ${rel.tag}")
+            .setMessage(rel.notes)
+            .setPositiveButton("UPDATE") { _, _ -> download(rel) }
+            .setNegativeButton("LATER", null)
+            .show()
     }
 
     private fun download(rel: Release) {

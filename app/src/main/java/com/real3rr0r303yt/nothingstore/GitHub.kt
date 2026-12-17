@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-class Release(val tag: String, val apk: String, val url: String, val sizeMb: Double)
+class Release(val tag: String, val apk: String, val url: String, val sizeMb: Double, val notes: String = "")
 
 object GitHub {
     // shortcut: one unauthenticated API call per app (GitHub allows 60/hour per IP); add caching if the catalog grows.
@@ -32,6 +32,7 @@ object GitHub {
                 json.getString("tag_name"), name,
                 asset.getString("browser_download_url"),
                 asset.getLong("size") / 1_048_576.0,
+                releaseNotes(json.optString("body")),
             )
         } finally {
             con.disconnect()
