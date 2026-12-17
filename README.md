@@ -51,3 +51,9 @@ Add an app with one line in `CATALOG` (`Catalog.kt`) and its package in the `<qu
 ☕ [Buy me a coffee](https://buymeacoffee.com/3rr0r303yt) · Website: [NothingFanPage](https://github.com/Real3rr0r303YT/NothingFanPage)
 
 **Made by 3rr0r303YT on TikTok** · [GPL-3.0](LICENSE)
+
+## License
+
+Copyright (C) 2026 Real3rr0r303YT
+
+Licensed under the GNU General Public License v3.0 (GPLv3). See [LICENSE](LICENSE).
